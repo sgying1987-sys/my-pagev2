@@ -2,227 +2,782 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>微醺计分板 · DrinkBoard (单文件便携版)</title>
   <script src="https://cdn.jsdelivr.net/npm/mqtt@4.3.7/dist/mqtt.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
   <style>
-    :root { --bg:#0c0d10; --panel:#14161b; --line:#242833; --text:#f3f4f6; --muted:#9ca3af; --amber:#f59e0b; }
+    :root { --bg:#0c0d10; --panel:#14161b; --line:#242833; --text:#f3f4f6; --muted:#9ca3af; --amber:#f59e0b; --green:#10b981; --red:#ef4444; }
     * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
-    body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif; background:var(--bg); color:var(--text); padding-bottom:96px; }
-    .wrap { max-width:960px; margin:0 auto; padding:20px 16px; }
+    html, body { touch-action:manipulation; -webkit-text-size-adjust:100%; }
+    body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif; background:var(--bg); color:var(--text); padding-bottom:136px; }
+    button { touch-action:manipulation; -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; transition:transform 0.08s ease, opacity 0.1s ease; }
+    button:active { transform:scale(0.95); opacity:0.86; }
+    button:disabled { opacity:0.35; pointer-events:none; }
+    .wrap { max-width:960px; margin:0 auto; padding:18px 16px; }
     .hidden { display:none !important; }
-    .panel { background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:18px; margin-bottom:16px; }
-    .input { width:100%; padding:12px 14px; border-radius:10px; border:1px solid var(--line); background:#0c0d10; color:var(--text); font-size:15px; margin-bottom:10px; }
-    .btn { border:none; border-radius:10px; padding:11px 16px; font-size:14px; font-weight:600; cursor:pointer; color:#fff; background:#232734; min-height:44px; }
-    .btn-primary { background:var(--amber); color:#0c0d10; width:100%; font-size:16px; font-weight:700; }
+    .panel { background:var(--panel); border:1px solid var(--line); border-radius:16px; padding:16px; margin-bottom:14px; }
+    /* 16px prevents iOS Safari automatic zoom on input focus */
+    .input { width:100%; padding:11px 13px; border-radius:10px; border:1px solid var(--line); background:#0c0d10; color:var(--text); font-size:16px; margin-bottom:10px; -webkit-appearance:none; appearance:none; }
+    .input:focus { outline:none; border-color:var(--amber); }
+    .btn { border:none; border-radius:10px; padding:10px 14px; font-size:13px; font-weight:600; cursor:pointer; color:#fff; background:#232734; min-height:42px; white-space:nowrap; }
+    .btn-primary { background:var(--amber); color:#0c0d10; width:100%; font-size:16px; font-weight:700; min-height:46px; }
     .row { display:flex; align-items:center; justify-content:space-between; padding:12px 0; border-bottom:1px solid rgba(255,255,255,0.06); gap:8px; }
     .row:last-child { border-bottom:none; }
-    .dock { position:fixed; left:0; right:0; bottom:0; background:rgba(12,13,16,0.94); backdrop-filter:blur(10px); border-top:1px solid var(--line); padding:10px 16px calc(10px + env(safe-area-inset-bottom)); }
-    .dock-in { max-width:560px; margin:0 auto; display:flex; gap:8px; }
-    .big { flex:1; height:52px; border:none; border-radius:12px; background:var(--amber); color:#0c0d10; font-size:18px; font-weight:800; cursor:pointer; }
-    .sub { width:56px; height:52px; border:1px solid var(--line); border-radius:12px; background:#1a1d24; color:var(--text); font-weight:700; cursor:pointer; }
-    .mask { position:fixed; inset:0; background:rgba(0,0,0,0.72); display:flex; align-items:center; justify-content:center; padding:16px; z-index:50; }
-    .modal { width:100%; max-width:360px; background:var(--panel); border:1px solid var(--line); border-radius:18px; padding:20px; text-align:center; }
+    .dock { position:fixed; left:0; right:0; bottom:0; background:rgba(12,13,16,0.96); -webkit-backdrop-filter:blur(10px); backdrop-filter:blur(10px); border-top:1px solid var(--line); padding:8px 14px calc(10px + env(safe-area-inset-bottom)); z-index:40; transform:translateZ(0); }
+    .dock-in { max-width:560px; margin:0 auto; }
+    .drink-tabs { display:flex; gap:6px; overflow-x:auto; padding-bottom:8px; -webkit-overflow-scrolling:touch; }
+    .drink-tabs::-webkit-scrollbar { display:none; }
+    .dtab { flex-shrink:0; height:34px; padding:0 11px; border-radius:8px; border:1px solid var(--line); background:#14161b; color:#9ca3af; font-size:12px; font-weight:600; cursor:pointer; white-space:nowrap; }
+    .dtab.active { border-color:var(--amber); background:rgba(245,158,11,0.2); color:#fde68a; }
+    .dock-btns { display:flex; gap:10px; }
+    .big { flex:1; height:50px; border:none; border-radius:12px; background:var(--amber); color:#0c0d10; font-size:17px; font-weight:800; cursor:pointer; padding:0 12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .sub { width:62px; height:50px; border:1px solid var(--line); border-radius:12px; background:#1a1d24; color:var(--text); font-size:16px; font-weight:700; cursor:pointer; flex-shrink:0; }
+    .mask { position:fixed; inset:0; background:rgba(0,0,0,0.75); display:flex; align-items:center; justify-content:center; padding:16px; z-index:50; }
+    .modal { width:100%; max-width:380px; background:var(--panel); border:1px solid var(--line); border-radius:18px; padding:20px; text-align:center; max-height:90vh; overflow-y:auto; }
+    .conn-ok { color:var(--green); }
+    .conn-warn { color:var(--amber); }
+    .op-btn { min-width:42px; min-height:42px; border-radius:10px; border:1px solid var(--line); background:#1a1d24; color:#fff; font-size:15px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; }
+    .op-plus { background:rgba(245,158,11,0.2); border-color:rgba(245,158,11,0.45); color:#fbbf24; }
+    .toast { position:fixed; top:16px; left:50%; transform:translateX(-50%); background:#181b22; border:1px solid var(--line); color:#f3f4f6; padding:8px 16px; border-radius:99px; font-size:13px; z-index:90; pointer-events:none; box-shadow:0 8px 24px rgba(0,0,0,0.45); }
+    .menu-item { display:flex; align-items:center; gap:6px; margin-bottom:8px; }
+    .menu-item input { margin-bottom:0; padding:8px 10px; }
+    .unit-chip { border:none; background:rgba(255,255,255,0.06); color:#9ca3af; border-radius:6px; padding:4px 9px; font-size:12px; cursor:pointer; min-height:28px; }
+    .unit-chip.active { background:rgba(245,158,11,0.22); color:#fcd34d; }
+    .summary-cats { display:flex; flex-wrap:wrap; gap:8px 16px; margin-top:10px; padding-top:10px; border-top:1px solid rgba(255,255,255,0.06); font-size:13px; }
+    .player-sub { font-size:11.5px; color:var(--muted); margin-top:2px; }
   </style>
 </head>
 <body>
-  <div id="home" class="wrap" style="max-width:480px;">
+  <div id="toast" class="toast hidden"></div>
+
+  <!-- 1. 首页 -->
+  <div id="home" class="wrap" style="max-width:520px;">
     <h1 style="margin:8px 0 4px; font-size:26px;">微醺计分板</h1>
-    <p style="margin:0 0 18px; color:var(--muted); font-size:13px;">单文件免服务器便携版 · 扫码跨网实时联动</p>
+    <p style="margin:0 0 18px; color:var(--muted); font-size:13px;">单文件免服务器便携版 · 房主定酒单 · 分类合计与实时联动</p>
+    <div id="resume-box" class="panel hidden" style="border-color:rgba(245,158,11,0.4);">
+      <div id="resume-txt" style="font-size:13px; color:#fbbf24; margin-bottom:10px;"></div>
+      <button id="btn-resume" type="button" class="btn btn-primary">回到上次酒局</button>
+    </div>
     <div class="panel">
       <h3 style="margin:0 0 12px; font-size:16px;">我来开局（当房主）</h3>
       <input id="h-name" class="input" placeholder="你的昵称（如：老王）" maxlength="16" />
       <input id="r-name" class="input" placeholder="局名（如：周五烧烤局）" maxlength="24" />
-      <select id="r-unit" class="input"><option value="杯">单位：杯</option><option value="瓶">单位：瓶</option><option value="罐">单位：罐</option><option value="两">单位：两</option></select>
-      <button id="btn-create" class="btn btn-primary">开局并生成二维码</button>
+      <div style="font-size:12px; color:#cbd5e1; margin:4px 0 8px;">本桌酒类与单位（房主统一设定，可改单位或自定义）</div>
+      <div id="home-menu-list"></div>
+      <div style="display:flex; gap:6px; margin-top:8px;">
+        <input id="hm-name" class="input" placeholder="自定义酒类（如：梅酒、威士忌）" maxlength="16" style="margin:0; flex:1;" />
+        <input id="hm-unit" class="input" value="杯" placeholder="单位" maxlength="6" style="margin:0; width:64px; text-align:center;" />
+        <button id="btn-hm-add" type="button" class="btn" style="padding:0 12px;">+添加</button>
+      </div>
+      <div id="hm-units" style="display:flex; flex-wrap:wrap; gap:6px; margin:8px 0 14px; align-items:center; font-size:12px; color:var(--muted);"></div>
+      <button id="btn-create" type="button" class="btn btn-primary">开局并生成二维码</button>
     </div>
     <div class="panel">
       <h3 style="margin:0 0 10px; font-size:15px;">输入 6 位房间号加入</h3>
       <div style="display:flex; gap:8px;">
-        <input id="j-code" class="input" placeholder="6位房间号" maxlength="6" style="margin:0; flex:1;" />
-        <button id="btn-join" class="btn" style="background:#f59e0b; color:#0c0d10;">进入</button>
+        <input id="j-code" class="input" inputmode="numeric" placeholder="6位房间号" maxlength="6" style="margin:0; flex:1;" />
+        <button id="btn-join" type="button" class="btn" style="background:#f59e0b; color:#0c0d10;">进入</button>
       </div>
     </div>
   </div>
 
+  <!-- 2. 房间主界面 -->
   <div id="room" class="wrap hidden">
-    <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:16px;">
-      <div>
-        <div id="title" style="font-size:20px; font-weight:700;">加载中</div>
-        <div id="meta" style="font-size:12px; color:var(--muted); margin-top:2px;"></div>
+    <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:12px;">
+      <div style="min-width:0;">
+        <div id="title" style="font-size:20px; font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">加载中</div>
+        <div id="meta" style="font-size:12px; color:var(--muted); margin-top:3px;"></div>
       </div>
-      <div style="display:flex; gap:8px;">
-        <button id="btn-qr" class="btn" style="background:var(--amber); color:#0c0d10;">邀请扫码</button>
-        <button id="btn-add-v" class="btn hidden">代加酒友</button>
+      <div style="display:flex; gap:6px; flex-shrink:0;">
+        <button id="btn-qr" type="button" class="btn" style="background:var(--amber); color:#0c0d10;">邀请扫码</button>
+        <button id="btn-menu" type="button" class="btn hidden">酒单</button>
+        <button id="btn-add-v" type="button" class="btn hidden">代加</button>
       </div>
     </div>
+
+    <!-- 全桌总合计 + 分类统计 -->
     <div class="panel">
-      <div id="report" style="font-size:13px; color:#e5e7eb; margin-bottom:12px; line-height:1.6;"></div>
-      <div style="height:240px;"><canvas id="chart"></canvas></div>
+      <div style="display:flex; align-items:baseline; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+        <div style="display:flex; align-items:baseline; gap:8px;">
+          <span style="font-size:12px; color:var(--muted);">全桌总合计</span>
+          <span id="sum-total" style="font-size:30px; font-weight:800; color:var(--amber); font-variant-numeric:tabular-nums;">0</span>
+          <span id="sum-unit" style="font-size:13px; color:var(--muted);">杯</span>
+        </div>
+        <div id="sum-people" style="font-size:12px; color:var(--muted);">0 人</div>
+      </div>
+      <div id="sum-cats" class="summary-cats"></div>
     </div>
+
+    <!-- 折线图 -->
     <div class="panel">
-      <div style="font-size:14px; font-weight:600; margin-bottom:8px;">实时排行榜</div>
+      <div id="report" style="font-size:13px; color:#e5e7eb; margin-bottom:10px; line-height:1.5;"></div>
+      <div style="height:230px;"><canvas id="chart"></canvas></div>
+    </div>
+
+    <!-- 实时排行榜 -->
+    <div class="panel">
+      <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:8px;">
+        <div>
+          <div style="font-size:14px; font-weight:600;">实时排行榜</div>
+          <div id="host-cat-tip" style="font-size:11.5px; color:var(--muted); margin-top:2px;"></div>
+        </div>
+        <button id="btn-back" type="button" style="background:none; border:none; color:var(--muted); font-size:12px; padding:6px 4px; cursor:pointer;">切换房间</button>
+      </div>
       <div id="list"></div>
     </div>
   </div>
 
+  <!-- 底部悬浮栏：酒类选择 + 大号计数按钮 -->
   <div id="dock" class="dock hidden">
     <div class="dock-in">
-      <button id="me-minus" class="sub">-1</button>
-      <button id="me-plus" class="big">我喝了 +1</button>
+      <div id="dock-tabs" class="drink-tabs"></div>
+      <div class="dock-btns">
+        <button id="me-minus" type="button" class="sub">-1</button>
+        <button id="me-plus" type="button" class="big">我喝了 +1</button>
+      </div>
     </div>
   </div>
 
-  <div id="m-qr" class="mask hidden"><div class="modal"><h3 style="margin:0 0 6px;">扫码加入酒局</h3><div id="qr-code" style="color:var(--muted); font-size:13px; margin-bottom:12px;"></div><div id="qr-box" style="background:#fff; padding:12px; border-radius:12px; display:inline-block; margin-bottom:14px;"></div><button id="btn-qr-close" class="btn btn-primary">关闭</button></div></div>
-  <div id="m-join" class="mask hidden"><div class="modal"><h3 style="margin:0 0 12px;">输入昵称加入酒局</h3><input id="g-name" class="input" placeholder="你的昵称" maxlength="16" /><button id="btn-g-ok" class="btn btn-primary">加入</button></div></div>
-  <div id="m-virt" class="mask hidden"><div class="modal"><h3 style="margin:0 0 12px;">代加没带手机的酒友</h3><input id="v-name" class="input" placeholder="朋友昵称" maxlength="16" /><div style="display:flex; gap:8px;"><button id="btn-v-cancel" class="btn" style="flex:1;">取消</button><button id="btn-v-ok" class="btn btn-primary" style="flex:1;">添加</button></div></div></div>
+  <!-- 弹窗：二维码 -->
+  <div id="m-qr" class="mask hidden"><div class="modal"><h3 style="margin:0 0 6px;">扫码加入酒局</h3><div id="qr-code" style="color:var(--muted); font-size:13px; margin-bottom:12px;"></div><div id="qr-box" style="background:#fff; padding:12px; border-radius:12px; display:inline-block; margin-bottom:14px;"></div><button id="btn-qr-close" type="button" class="btn btn-primary">关闭</button></div></div>
+
+  <!-- 弹窗：访客加入 -->
+  <div id="m-join" class="mask hidden"><div class="modal"><h3 style="margin:0 0 12px;">输入昵称加入酒局</h3><input id="g-name" class="input" placeholder="你的昵称" maxlength="16" /><button id="btn-g-ok" type="button" class="btn btn-primary">加入</button></div></div>
+
+  <!-- 弹窗：代加虚拟酒友 -->
+  <div id="m-virt" class="mask hidden"><div class="modal"><h3 style="margin:0 0 12px;">代加没带手机的酒友</h3><input id="v-name" class="input" placeholder="朋友昵称" maxlength="16" /><div style="display:flex; gap:8px;"><button id="btn-v-cancel" type="button" class="btn" style="flex:1;">取消</button><button id="btn-v-ok" type="button" class="btn btn-primary" style="flex:1;">添加</button></div></div></div>
+
+  <!-- 弹窗：房主酒单设定 -->
+  <div id="m-menu" class="mask hidden">
+    <div class="modal" style="text-align:left;">
+      <h3 style="margin:0 0 6px; font-size:17px;">设定本桌酒单与单位</h3>
+      <p style="margin:0 0 12px; font-size:12px; color:var(--muted);">房主统一修改后，所有酒友手机实时同步</p>
+      <div id="modal-menu-list"></div>
+      <div style="display:flex; gap:6px; margin-top:10px;">
+        <input id="mm-name" class="input" placeholder="新酒类名称" maxlength="16" style="margin:0; flex:1;" />
+        <input id="mm-unit" class="input" value="杯" placeholder="单位" maxlength="6" style="margin:0; width:64px; text-align:center;" />
+        <button id="btn-mm-add" type="button" class="btn" style="padding:0 12px;">+添加</button>
+      </div>
+      <div id="mm-units" style="display:flex; flex-wrap:wrap; gap:6px; margin:8px 0 14px; font-size:12px; color:var(--muted);"></div>
+      <div style="display:flex; gap:8px;">
+        <button id="btn-mm-cancel" type="button" class="btn" style="flex:1;">取消</button>
+        <button id="btn-mm-save" type="button" class="btn btn-primary" style="flex:1;">保存同步</button>
+      </div>
+    </div>
+  </div>
 
   <script>
   (() => {
+    document.addEventListener('touchstart', () => {}, { passive: true });
+
     const BROKER = 'wss://broker.emqx.io:8084/mqtt';
     const COLORS = ['#f59e0b','#38bdf8','#34d399','#fb7185','#a78bfa','#fb923c','#2dd4bf','#f472b6'];
+    const UNIT_PRESETS = ['杯','瓶','罐','合','壶','扎'];
+    const DEFAULT_TYPES = [
+      { id:'dt_beer', name:'啤酒', unit:'杯' },
+      { id:'dt_highball', name:'高球', unit:'杯' },
+      { id:'dt_sour', name:'沙瓦', unit:'杯' },
+      { id:'dt_sake', name:'日本酒', unit:'杯' }
+    ];
     const $ = id => document.getElementById(id);
     const rnd = n => Math.random().toString(36).slice(2, 2+n);
     const fmt = ts => { const d = new Date(ts); return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0'); };
-    let client, chart, roomId, isHost=false, myId=null, state=null;
+
+    let client = null, chart = null, roomId = null, isHost = false, myId = null;
+    let serverState = null;
+    let connStatus = 'connecting';
+    let pendingActions = [];
+    let selectedDtId = null;
+    let homeDraftTypes = DEFAULT_TYPES.map(x => ({ ...x }));
+    let modalDraftTypes = [];
+    let chartRaf = null;
+    let lastHiddenAt = 0;
     const seen = new Set();
+
+    function toast(msg) {
+      const el = $('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(el._t);
+      el._t = setTimeout(() => el.classList.add('hidden'), 1800);
+    }
+
+    function ensureDrinkTypes(st) {
+      if (!st) return DEFAULT_TYPES;
+      if (!Array.isArray(st.drinkTypes) || st.drinkTypes.length === 0) {
+        st.drinkTypes = DEFAULT_TYPES.map(d => ({ ...d, unit: st.unit || d.unit }));
+      }
+      return st.drinkTypes;
+    }
+
+    function resolveDt(st, log) {
+      const list = ensureDrinkTypes(st);
+      if (log.dtId) {
+        const hit = list.find(d => d.id === log.dtId);
+        if (hit) return hit;
+      }
+      if (log.dtName) return { id: log.dtId || ('lg_' + log.dtName), name: log.dtName, unit: log.dtUnit || st.unit || '杯' };
+      return list[0] || { id: 'dt_default', name: '饮品', unit: st.unit || '杯' };
+    }
+
+    function getActiveDt(st) {
+      const list = ensureDrinkTypes(st);
+      const hit = list.find(d => d.id === selectedDtId);
+      if (hit) return hit;
+      selectedDtId = list[0].id;
+      return list[0];
+    }
+
+    function renderMenuEditor(containerId, draftArr, onChange) {
+      const box = $(containerId);
+      box.innerHTML = '';
+      draftArr.forEach((item, idx) => {
+        const row = document.createElement('div');
+        row.className = 'menu-item';
+        const inpN = document.createElement('input');
+        inpN.className = 'input'; inpN.value = item.name; inpN.placeholder = '酒类名称'; inpN.maxLength = 16; inpN.style.flex = '1';
+        inpN.oninput = () => { item.name = inpN.value; };
+        const inpU = document.createElement('input');
+        inpU.className = 'input'; inpU.value = item.unit; inpU.placeholder = '单位'; inpU.maxLength = 6; inpU.style.width = '64px'; inpU.style.textAlign = 'center';
+        inpU.oninput = () => { item.unit = inpU.value; };
+        const del = document.createElement('button');
+        del.type = 'button'; del.className = 'op-btn'; del.textContent = '×'; del.style.minWidth = '38px'; del.style.minHeight = '38px'; del.style.color = '#9ca3af';
+        del.onclick = () => {
+          if (draftArr.length <= 1) return toast('至少保留一种酒类');
+          draftArr.splice(idx, 1);
+          onChange();
+        };
+        row.append(inpN, inpU, del);
+        box.appendChild(row);
+      });
+    }
+
+    function renderUnitChips(boxId, inputId) {
+      const box = $(boxId);
+      box.innerHTML = '<span style="margin-right:2px;">常用单位:</span>';
+      UNIT_PRESETS.forEach(u => {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'unit-chip' + ($(inputId).value === u ? ' active' : '');
+        b.textContent = u;
+        b.onclick = () => { $(inputId).value = u; renderUnitChips(boxId, inputId); };
+        box.appendChild(b);
+      });
+    }
+
+    function getEffectiveState() {
+      if (!serverState) return null;
+      ensureDrinkTypes(serverState);
+      if (isHost || pendingActions.length === 0) return serverState;
+      const next = {
+        ...serverState,
+        drinkTypes: [...serverState.drinkTypes],
+        participants: [...serverState.participants],
+        logs: [...serverState.logs]
+      };
+      for (const act of pendingActions) {
+        if (act.type === 'JOIN' && act.p && !next.participants.some(x => x.id === act.p.id)) {
+          next.participants.push({ ...act.p, color: COLORS[next.participants.length % COLORS.length] });
+        } else if (act.type === 'DRINK') {
+          if (act.d === 1) {
+            const dt = next.drinkTypes.find(x => x.id === act.dtId) || next.drinkTypes[0];
+            next.logs.push({ id: 'opt_' + act.mid, pid: act.pid, dtId: dt.id, dtName: dt.name, dtUnit: dt.unit, d: 1, ts: act.ts });
+          } else if (act.d === -1) {
+            for (let i = next.logs.length - 1; i >= 0; i--) {
+              if (next.logs[i].pid === act.pid && next.logs[i].d > 0) { next.logs.splice(i, 1); break; }
+            }
+          }
+        }
+      }
+      return next;
+    }
+
+    function connectMqtt(forceReset = false) {
+      if (!roomId) return;
+      if (client) {
+        if (!forceReset && client.connected) return;
+        try { client.removeAllListeners(); client.end(true); } catch(e) {}
+        client = null;
+      }
+      connStatus = forceReset ? 'reconnecting' : 'connecting';
+      updateMeta();
+
+      client = mqtt.connect(BROKER, {
+        clientId: 'db_' + rnd(10),
+        clean: true,
+        keepalive: 15,
+        connectTimeout: 6000,
+        reconnectPeriod: 1500
+      });
+
+      client.on('connect', () => {
+        connStatus = 'connected';
+        updateMeta();
+        if (isHost) {
+          client.subscribe('drinkboard/sf/' + roomId + '/act', { qos: 1 });
+          pubState();
+        } else {
+          client.subscribe('drinkboard/sf/' + roomId + '/st', { qos: 1 });
+          flushPending();
+          setTimeout(() => { if (!serverState) publishRawAct({ type: 'SYNC', mid: rnd(8), ts: Date.now() }); }, 900);
+        }
+      });
+
+      client.on('reconnect', () => { connStatus = 'reconnecting'; updateMeta(); });
+      client.on('offline', () => { connStatus = 'reconnecting'; updateMeta(); });
+      client.on('close', () => { connStatus = 'reconnecting'; updateMeta(); });
+
+      client.on('message', (t, p) => {
+        try {
+          const msg = JSON.parse(p.toString());
+          if (isHost && t.endsWith('/act')) {
+            handleAct(msg);
+          } else if (!isHost && t.endsWith('/st')) {
+            serverState = msg;
+            ensureDrinkTypes(serverState);
+            const acked = new Set(Array.isArray(msg.ackedMids) ? msg.ackedMids : []);
+            pendingActions = pendingActions.filter(a => {
+              if (acked.has(a.mid)) return false;
+              if (a.type === 'JOIN' && a.p && msg.participants.some(x => x.id === a.p.id)) return false;
+              return true;
+            });
+            render();
+          }
+        } catch (e) {}
+      });
+    }
 
     function start(code, openQr) {
       roomId = code;
+      localStorage.setItem('db_s_last', code);
       isHost = !!localStorage.getItem('db_s_host_' + code);
       myId = localStorage.getItem('db_s_me_' + code);
       $('home').classList.add('hidden');
       $('room').classList.remove('hidden');
       if (isHost) {
-        state = JSON.parse(localStorage.getItem('db_s_data_' + code));
+        serverState = JSON.parse(localStorage.getItem('db_s_data_' + code));
+        ensureDrinkTypes(serverState);
+        if (!Array.isArray(serverState.ackedMids)) serverState.ackedMids = [];
         $('btn-add-v').classList.remove('hidden');
+        $('btn-menu').classList.remove('hidden');
         render();
         if (openQr) showQr();
-      } else if (!myId) {
-        $('m-join').classList.remove('hidden');
+      } else {
+        if (!myId) $('m-join').classList.remove('hidden');
       }
-      client = mqtt.connect(BROKER, { clientId:'db_'+rnd(8), reconnectPeriod:2000 });
-      client.on('connect', () => {
-        if (isHost) { client.subscribe('drinkboard/sf/'+code+'/act', {qos:1}); pubState(); }
-        else { client.subscribe('drinkboard/sf/'+code+'/st', {qos:1}); setTimeout(() => { if (!state) sendAct({type:'SYNC'}); }, 1200); }
-      });
-      client.on('message', (t, p) => {
-        const msg = JSON.parse(p.toString());
-        if (isHost && t.endsWith('/act')) handleAct(msg);
-        if (!isHost && t.endsWith('/st')) { state = msg; render(); }
-      });
+      connectMqtt(false);
     }
 
-    function pubState() { if (client?.connected && state) client.publish('drinkboard/sf/'+roomId+'/st', JSON.stringify(state), {qos:1, retain:true}); }
-    function saveHost() { localStorage.setItem('db_s_data_'+roomId, JSON.stringify(state)); pubState(); }
-    function sendAct(o) { client?.connected && client.publish('drinkboard/sf/'+roomId+'/act', JSON.stringify({...o, mid:rnd(8)}), {qos:1}); }
+    function pubState() {
+      if (client && client.connected && serverState) {
+        client.publish('drinkboard/sf/' + roomId + '/st', JSON.stringify(serverState), { qos: 1, retain: true });
+      }
+    }
+
+    function saveHost() {
+      localStorage.setItem('db_s_data_' + roomId, JSON.stringify(serverState));
+      pubState();
+    }
+
+    function publishRawAct(msg) {
+      if (client && client.connected) {
+        client.publish('drinkboard/sf/' + roomId + '/act', JSON.stringify(msg), { qos: 1 });
+        return true;
+      }
+      return false;
+    }
+
+    function enqueueGuestAct(o) {
+      const msg = { ...o, mid: rnd(10), ts: Date.now(), sentAt: Date.now() };
+      pendingActions.push(msg);
+      render();
+      if (!publishRawAct(msg)) connectMqtt(true);
+    }
+
+    function flushPending() {
+      if (isHost || pendingActions.length === 0) return;
+      if (!client || !client.connected) { connectMqtt(true); return; }
+      const now = Date.now();
+      for (const act of pendingActions) { act.sentAt = now; publishRawAct(act); }
+    }
+
+    setInterval(() => {
+      if (!roomId || isHost || document.hidden || pendingActions.length === 0) return;
+      const now = Date.now();
+      const oldest = pendingActions[0];
+      if (now - oldest.sentAt >= 2500) {
+        if (now - oldest.ts >= 5500) connectMqtt(true);
+        else flushPending();
+      }
+    }, 2000);
+
+    function handleResume(force) {
+      if (!roomId) return;
+      const slept = lastHiddenAt > 0 && Date.now() - lastHiddenAt > 2500;
+      if (force || slept || !client || !client.connected) connectMqtt(true);
+      else if (isHost) pubState();
+      else { flushPending(); publishRawAct({ type: 'SYNC', mid: rnd(8), ts: Date.now() }); }
+    }
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) lastHiddenAt = Date.now();
+      else handleResume(false);
+    });
+    window.addEventListener('pageshow', (e) => handleResume(Boolean(e.persisted)));
+    window.addEventListener('online', () => handleResume(true));
+
+    function recordAck(mid) {
+      if (!mid || !serverState) return;
+      if (!Array.isArray(serverState.ackedMids)) serverState.ackedMids = [];
+      serverState.ackedMids.push(mid);
+      if (serverState.ackedMids.length > 60) serverState.ackedMids.shift();
+    }
 
     function handleAct(m) {
-      if (m.mid && seen.has(m.mid)) return; if (m.mid) seen.add(m.mid);
-      if (m.type==='SYNC') return pubState();
-      if (m.type==='JOIN' && m.p) {
-        if (!state.participants.some(x=>x.id===m.p.id)) { state.participants.push({...m.p, color:COLORS[state.participants.length%COLORS.length]}); saveHost(); render(); }
-        else pubState();
-      }
-      if (m.type==='DRINK' && m.actor===m.pid && (m.d===1 || m.d===-1)) applyDrink(m.pid, m.d);
-    }
+      if (!serverState) return;
+      if (m.type === 'SYNC') return pubState();
+      if (m.mid && seen.has(m.mid)) { pubState(); return; }
+      if (m.mid) seen.add(m.mid);
 
-    function totals() {
-      const m = {}; state.participants.forEach(p=>m[p.id]=0);
-      state.logs.forEach(l => { if (m[l.pid]!==undefined) m[l.pid]=Math.max(0, +(m[l.pid]+l.d).toFixed(2)); });
-      return m;
-    }
-
-    function applyDrink(pid, d) {
-      if (d === -1) {
-        let idx = -1;
-        for (let i = state.logs.length - 1; i >= 0; i--) {
-          if (state.logs[i].pid === pid && state.logs[i].d > 0) { idx = i; break; }
-        }
-        if (idx === -1) return;
-        state.logs.splice(idx, 1);
-      } else if (d === 1) {
-        state.logs.push({id:'l_'+rnd(6), pid, d:1, ts:Date.now()});
-      } else {
+      if (m.type === 'JOIN' && m.p) {
+        recordAck(m.mid);
+        if (!serverState.participants.some(x => x.id === m.p.id)) {
+          serverState.participants.push({ ...m.p, color: COLORS[serverState.participants.length % COLORS.length] });
+          saveHost(); render(); toast(m.p.name + ' 加入了酒局');
+        } else saveHost();
         return;
       }
-      saveHost(); render();
+
+      if (m.type === 'DRINK' && m.actor === m.pid && (m.d === 1 || m.d === -1)) {
+        recordAck(m.mid);
+        applyDrinkHost(m.pid, m.d, m.dtId);
+      }
+    }
+
+    function analyze(st) {
+      const totals = {};
+      const perPlayer = {};
+      st.participants.forEach(p => { totals[p.id] = 0; perPlayer[p.id] = {}; });
+      const roomCats = {};
+      ensureDrinkTypes(st).forEach(dt => { roomCats[dt.id] = { dt, count: 0 }; });
+
+      const logs = [...st.logs].sort((a, b) => a.ts - b.ts);
+      const pMap = {}; st.participants.forEach(p => pMap[p.id] = p.name);
+      let latestOv = null;
+
+      for (const l of logs) {
+        if (totals[l.pid] === undefined) continue;
+        const dt = resolveDt(st, l);
+        const before = totals[l.pid];
+        const after = Math.max(0, before + l.d);
+        totals[l.pid] = after;
+
+        if (!roomCats[dt.id]) roomCats[dt.id] = { dt, count: 0 };
+        roomCats[dt.id].count = Math.max(0, roomCats[dt.id].count + l.d);
+
+        if (!perPlayer[l.pid][dt.id]) perPlayer[l.pid][dt.id] = { dt, count: 0 };
+        perPlayer[l.pid][dt.id].count = Math.max(0, perPlayer[l.pid][dt.id].count + l.d);
+
+        if (l.d > 0) {
+          for (const oid of Object.keys(totals)) {
+            if (oid !== l.pid && totals[oid] > 0 && before <= totals[oid] && after > totals[oid]) {
+              latestOv = fmt(l.ts) + ' ' + pMap[l.pid] + ' 反超 ' + pMap[oid];
+            }
+          }
+        }
+      }
+
+      const catList = Object.values(roomCats);
+      const totalAll = Object.values(totals).reduce((a, b) => a + b, 0);
+      const units = new Set(catList.filter(c => c.count > 0 || st.drinkTypes.some(d => d.id === c.dt.id)).map(c => c.dt.unit));
+      const sharedUnit = units.size === 1 ? Array.from(units)[0] : '份';
+
+      return { totals, perPlayer, catList, totalAll, sharedUnit, latestOv };
+    }
+
+    function applyDrinkHost(pid, d, dtId) {
+      if (d === -1) {
+        let idx = -1;
+        for (let i = serverState.logs.length - 1; i >= 0; i--) {
+          if (serverState.logs[i].pid === pid && serverState.logs[i].d > 0) { idx = i; break; }
+        }
+        if (idx === -1) { saveHost(); return; }
+        serverState.logs.splice(idx, 1);
+      } else if (d === 1) {
+        const list = ensureDrinkTypes(serverState);
+        const dt = list.find(x => x.id === dtId) || list[0];
+        serverState.logs.push({ id: 'l_' + rnd(6), pid, dtId: dt.id, dtName: dt.name, dtUnit: dt.unit, d: 1, ts: Date.now() });
+      }
+      saveHost();
+      render();
     }
 
     function actDrink(pid, d) {
       if (navigator.vibrate) navigator.vibrate(25);
-      if (isHost) applyDrink(pid, d);
-      else if (pid===myId) sendAct({type:'DRINK', actor:myId, pid, d});
+      const st = getEffectiveState();
+      if (!st) return;
+      const info = analyze(st);
+      if (d === -1 && (info.totals[pid] || 0) <= 0) return toast('已经是 0 啦');
+      const activeDt = getActiveDt(st);
+      if (isHost) applyDrinkHost(pid, d, activeDt.id);
+      else if (pid === myId) enqueueGuestAct({ type: 'DRINK', actor: myId, pid, d, dtId: activeDt.id });
+    }
+
+    function updateMeta() {
+      const st = getEffectiveState();
+      const countTxt = st ? ' · ' + st.participants.length + ' 人' : '';
+      const roleTxt = isHost ? '房主' : '酒友';
+      const syncTxt = pendingActions.length > 0
+        ? '<span class="conn-warn">同步中(' + pendingActions.length + ')</span>'
+        : connStatus === 'connected'
+          ? '<span class="conn-ok">已联机</span>'
+          : '<span class="conn-warn">' + (connStatus === 'reconnecting' ? '重连中...' : '连接中...') + '</span>';
+      $('meta').innerHTML = '房间 ' + (roomId || '') + ' · ' + roleTxt + countTxt + ' · ' + syncTxt;
+    }
+
+    function scheduleChart(st) {
+      if (chartRaf) cancelAnimationFrame(chartRaf);
+      chartRaf = requestAnimationFrame(() => {
+        chartRaf = null;
+        const startTs = st.logs.length ? Math.min(st.createdAt, st.logs[0].ts) : st.createdAt;
+        const endTs = Math.max(Date.now(), startTs + 60000);
+        const datasets = st.participants.map(p => {
+          let s = 0; const pts = [{ x: startTs, y: 0 }];
+          st.logs.filter(l => l.pid === p.id).forEach(l => {
+            pts.push({ x: l.ts, y: s });
+            s = Math.max(0, s + l.d);
+            pts.push({ x: l.ts, y: s });
+          });
+          pts.push({ x: endTs, y: s });
+          return { label: p.name, data: pts, borderColor: p.color, borderWidth: 2.5, pointRadius: 0, tension: 0 };
+        });
+        if (chart) {
+          chart.data.datasets = datasets;
+          chart.options.scales.x.min = startTs;
+          chart.options.scales.x.max = endTs;
+          chart.update('none');
+        } else {
+          chart = new Chart($('chart').getContext('2d'), {
+            type: 'line',
+            data: { datasets },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              animation: false,
+              scales: {
+                x: { type: 'linear', min: startTs, max: endTs, ticks: { color: '#9ca3af', maxTicksLimit: 5, callback: v => fmt(v) } },
+                y: { beginAtZero: true, suggestedMax: 3, ticks: { color: '#9ca3af', stepSize: 1 } }
+              },
+              plugins: { legend: { position: 'bottom', labels: { color: '#e5e7eb', boxWidth: 10, padding: 10 } } }
+            }
+          });
+        }
+      });
     }
 
     function render() {
-      if (!state) return;
-      const t = totals();
-      $('title').textContent = state.name;
-      $('meta').textContent = '房间号 ' + roomId + ' · ' + (isHost ? '房主视角' : '酒友视角') + ' · ' + state.participants.length + ' 人';
-      const sorted = [...state.participants].sort((a,b)=>(t[b.id]||0)-(t[a.id]||0));
-      const me = state.participants.find(p=>p.id===myId);
+      const st = getEffectiveState();
+      updateMeta();
+      if (!st) return;
+      const info = analyze(st);
+      const activeDt = getActiveDt(st);
+      $('title').textContent = st.name;
+
+      // Full-table summary
+      $('sum-total').textContent = String(info.totalAll);
+      $('sum-unit').textContent = info.sharedUnit;
+      $('sum-people').textContent = st.participants.length + ' 人';
+      const scBox = $('sum-cats');
+      scBox.innerHTML = '';
+      info.catList.forEach(c => {
+        const sp = document.createElement('span');
+        const nm = document.createElement('span');
+        nm.style.color = '#9ca3af';
+        nm.textContent = c.dt.name + ' ';
+        const cnt = document.createElement('b');
+        cnt.style.color = c.count > 0 ? '#fff' : '#52525b';
+        cnt.style.fontVariantNumeric = 'tabular-nums';
+        cnt.textContent = String(c.count);
+        const un = document.createElement('span');
+        un.style.color = '#6b7280';
+        un.style.fontSize = '11px';
+        un.textContent = ' ' + c.dt.unit;
+        sp.append(nm, cnt, un);
+        scBox.appendChild(sp);
+      });
+
+      const sorted = [...st.participants].sort((a, b) => (info.totals[b.id] || 0) - (info.totals[a.id] || 0));
+      const repParts = [];
+      if (sorted[0] && info.totals[sorted[0].id] > 0) repParts.push('领跑：' + sorted[0].name + '（' + info.totals[sorted[0].id] + ' ' + info.sharedUnit + '）');
+      if (info.latestOv) repParts.push('最新反超：' + info.latestOv);
+      $('report').textContent = repParts.length ? repParts.join(' · ') : '选好酒类，点击底部大按钮记下第一' + activeDt.unit;
+
+      $('host-cat-tip').textContent = isHost ? '点 +1 将计入：' + activeDt.name + ' (' + activeDt.unit + ')' : '仅可操作本人，全桌实时可见';
+
+      // Bottom dock + drink tabs
+      const me = st.participants.find(p => p.id === myId);
       $('dock').classList.toggle('hidden', !me);
-      if (me) $('me-plus').textContent = '我喝了 +1 ' + state.unit + '（当前 ' + (t[me.id]||0) + '）';
-      $('report').textContent = sorted[0] && t[sorted[0].id]>0 ? '当前领跑：' + sorted[0].name + '（' + t[sorted[0].id] + ' ' + state.unit + '）' : '点击下方按钮记下第一' + state.unit;
-      $('list').innerHTML = '';
+      if (me) {
+        const tabs = $('dock-tabs');
+        tabs.innerHTML = '';
+        ensureDrinkTypes(st).forEach(dt => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'dtab' + (dt.id === activeDt.id ? ' active' : '');
+          b.textContent = dt.name + ' (' + dt.unit + ')';
+          b.onclick = () => { selectedDtId = dt.id; render(); };
+          tabs.appendChild(b);
+        });
+        const myVal = info.totals[me.id] || 0;
+        $('me-plus').textContent = activeDt.name + ' +1 ' + activeDt.unit + '（我 ' + myVal + '）';
+        $('me-minus').disabled = myVal <= 0;
+      }
+
+      // Leaderboard
+      const frag = document.createDocumentFragment();
       sorted.forEach((p, idx) => {
         const row = document.createElement('div'); row.className = 'row';
-        const left = document.createElement('div');
-        left.textContent = (idx+1) + '. ' + p.name + (p.id===myId ? '（我）' : '');
-        left.style.fontWeight = '600';
-        const right = document.createElement('div'); right.style.display='flex'; right.style.alignItems='center'; right.style.gap='6px';
-        const sc = document.createElement('span'); sc.textContent = (t[p.id]||0) + ' ' + state.unit; sc.style.color = p.color; sc.style.fontWeight = '700'; sc.style.marginRight='6px';
+        const leftWrap = document.createElement('div'); leftWrap.style.minWidth = '0'; leftWrap.style.flex = '1';
+        const nameEl = document.createElement('div');
+        nameEl.textContent = (idx + 1) + '. ' + p.name + (p.id === myId ? '（我）' : '');
+        nameEl.style.fontWeight = '600';
+        const subEl = document.createElement('div'); subEl.className = 'player-sub';
+        const pCats = Object.values(info.perPlayer[p.id] || {}).filter(x => x.count > 0);
+        subEl.textContent = pCats.length > 0 ? pCats.map(x => x.dt.name + ' ' + x.count + x.dt.unit).join(' · ') : '暂无记录';
+        leftWrap.append(nameEl, subEl);
+
+        const right = document.createElement('div'); right.style.display = 'flex'; right.style.alignItems = 'center'; right.style.gap = '6px'; right.style.flexShrink = '0';
+        const sc = document.createElement('span');
+        const pUnit = pCats.length === 1 ? pCats[0].dt.unit : info.sharedUnit;
+        sc.textContent = (info.totals[p.id] || 0) + ' ' + pUnit;
+        sc.style.color = p.color; sc.style.fontWeight = '700'; sc.style.marginRight = '4px'; sc.style.fontVariantNumeric = 'tabular-nums';
         right.appendChild(sc);
-        if (isHost || p.id===myId) {
-          [-1, 1].forEach(v => {
-            const b = document.createElement('button'); b.className='btn'; b.style.padding='6px 10px'; b.style.minHeight='36px';
-            b.textContent = v>0 ? '+'+v : String(v);
-            b.onclick = () => actDrink(p.id, v);
-            right.appendChild(b);
-          });
+
+        if (isHost || p.id === myId) {
+          const bm = document.createElement('button'); bm.type = 'button'; bm.className = 'op-btn';
+          bm.textContent = '-1'; bm.disabled = (info.totals[p.id] || 0) <= 0;
+          bm.onclick = () => actDrink(p.id, -1);
+          const bp = document.createElement('button'); bp.type = 'button'; bp.className = 'op-btn op-plus';
+          bp.textContent = '+1';
+          bp.onclick = () => actDrink(p.id, 1);
+          right.append(bm, bp);
         }
-        row.append(left, right); $('list').appendChild(row);
+        row.append(leftWrap, right);
+        frag.appendChild(row);
       });
-      const startTs = state.logs.length ? Math.min(state.createdAt, state.logs[0].ts) : state.createdAt;
-      const endTs = Math.max(Date.now(), startTs+60000);
-      const datasets = state.participants.map(p => {
-        let s = 0; const pts = [{x:startTs, y:0}];
-        state.logs.filter(l=>l.pid===p.id).forEach(l => { pts.push({x:l.ts, y:s}); s=Math.max(0, +(s+l.d).toFixed(2)); pts.push({x:l.ts, y:s}); });
-        pts.push({x:endTs, y:s});
-        return { label:p.name, data:pts, borderColor:p.color, borderWidth:2.5, pointRadius:0, tension:0 };
-      });
-      if (chart) { chart.data.datasets=datasets; chart.options.scales.x.min=startTs; chart.options.scales.x.max=endTs; chart.update('none'); }
-      else chart = new Chart($('chart').getContext('2d'), { type:'line', data:{datasets}, options:{ responsive:true, maintainAspectRatio:false, animation:false, scales:{ x:{ type:'linear', min:startTs, max:endTs, ticks:{ color:'#9ca3af', callback:v=>fmt(v) } }, y:{ beginAtZero:true, ticks:{ color:'#9ca3af', stepSize:1 } } }, plugins:{ legend:{ position:'bottom', labels:{ color:'#e5e7eb' } } } } });
+      $('list').innerHTML = '';
+      $('list').appendChild(frag);
+      scheduleChart(st);
     }
 
     function showQr() {
       $('qr-code').textContent = '房间号：' + roomId;
       $('qr-box').innerHTML = '';
-      new QRCode($('qr-box'), { text: location.origin + location.pathname + '?room=' + roomId, width:190, height:190 });
+      new QRCode($('qr-box'), { text: location.origin + location.pathname + '?room=' + roomId, width: 190, height: 190 });
       $('m-qr').classList.remove('hidden');
     }
 
-    $('btn-create').onclick = () => {
-      const code = String(Math.floor(100000+Math.random()*900000));
-      const pid = 'p_'+rnd(6);
-      const st = { roomId:code, name:$('r-name').value.trim()||'今晚酒局', unit:$('r-unit').value||'杯', createdAt:Date.now(), participants:[{id:pid, name:$('h-name').value.trim()||'房主', color:COLORS[0]}], logs:[] };
-      localStorage.setItem('db_s_host_'+code, '1'); localStorage.setItem('db_s_me_'+code, pid); localStorage.setItem('db_s_data_'+code, JSON.stringify(st));
-      history.replaceState(null,'','?room='+code); start(code, true);
+    // Home menu editor initialization
+    function refreshHomeMenu() { renderMenuEditor('home-menu-list', homeDraftTypes, refreshHomeMenu); }
+    refreshHomeMenu();
+    renderUnitChips('hm-units', 'hm-unit');
+    $('btn-hm-add').onclick = () => {
+      const n = $('hm-name').value.trim().slice(0, 16);
+      const u = $('hm-unit').value.trim().slice(0, 6) || '杯';
+      if (!n) return toast('请输入酒类名称');
+      if (homeDraftTypes.length >= 12) return toast('最多 12 种酒类');
+      homeDraftTypes.push({ id: 'dt_' + rnd(6), name: n, unit: u });
+      $('hm-name').value = '';
+      refreshHomeMenu();
     };
-    $('btn-join').onclick = () => { const c = $('j-code').value.trim(); if (/^\d{6}$/.test(c)) { history.replaceState(null,'','?room='+c); start(c, false); } };
-    $('btn-qr').onclick = showQr; $('btn-qr-close').onclick = () => $('m-qr').classList.add('hidden');
-    $('btn-add-v').onclick = () => { $('v-name').value=''; $('m-virt').classList.remove('hidden'); };
+
+    // Room host menu modal
+    function refreshModalMenu() { renderMenuEditor('modal-menu-list', modalDraftTypes, refreshModalMenu); }
+    $('btn-menu').onclick = () => {
+      if (!isHost || !serverState) return;
+      modalDraftTypes = ensureDrinkTypes(serverState).map(x => ({ ...x }));
+      refreshModalMenu();
+      renderUnitChips('mm-units', 'mm-unit');
+      $('m-menu').classList.remove('hidden');
+    };
+    $('btn-mm-add').onclick = () => {
+      const n = $('mm-name').value.trim().slice(0, 16);
+      const u = $('mm-unit').value.trim().slice(0, 6) || '杯';
+      if (!n) return toast('请输入酒类名称');
+      if (modalDraftTypes.length >= 12) return toast('最多 12 种酒类');
+      modalDraftTypes.push({ id: 'dt_' + rnd(6), name: n, unit: u });
+      $('mm-name').value = '';
+      refreshModalMenu();
+    };
+    $('btn-mm-cancel').onclick = () => $('m-menu').classList.add('hidden');
+    $('btn-mm-save').onclick = () => {
+      const cleaned = modalDraftTypes.map(x => ({ id: x.id || ('dt_' + rnd(6)), name: x.name.trim().slice(0, 16), unit: x.unit.trim().slice(0, 6) || '杯' })).filter(x => x.name);
+      if (cleaned.length === 0) return toast('至少保留一种酒类');
+      serverState.drinkTypes = cleaned;
+      serverState.unit = cleaned[0].unit;
+      saveHost();
+      render();
+      $('m-menu').classList.add('hidden');
+      toast('酒单已更新并同步全桌');
+    };
+
+    $('btn-create').onclick = () => {
+      const cleaned = homeDraftTypes.map(x => ({ id: x.id || ('dt_' + rnd(6)), name: x.name.trim().slice(0, 16), unit: x.unit.trim().slice(0, 6) || '杯' })).filter(x => x.name);
+      if (cleaned.length === 0) return toast('请至少设定一种酒类');
+      const code = String(Math.floor(100000 + Math.random() * 900000));
+      const pid = 'p_' + rnd(6);
+      const st = { roomId: code, name: $('r-name').value.trim() || '今晚酒局', unit: cleaned[0].unit, drinkTypes: cleaned, createdAt: Date.now(), participants: [{ id: pid, name: $('h-name').value.trim() || '房主', color: COLORS[0] }], logs: [], ackedMids: [] };
+      localStorage.setItem('db_s_host_' + code, '1');
+      localStorage.setItem('db_s_me_' + code, pid);
+      localStorage.setItem('db_s_data_' + code, JSON.stringify(st));
+      history.replaceState(null, '', '?room=' + code);
+      start(code, true);
+    };
+    $('btn-join').onclick = () => {
+      const c = $('j-code').value.replace(/\D/g, '').slice(0, 6);
+      if (/^\d{6}$/.test(c)) { history.replaceState(null, '', '?room=' + c); start(c, false); }
+      else toast('请输入6位数字房间号');
+    };
+    $('btn-back').onclick = () => {
+      if (client) { try { client.end(true); } catch(e) {} client = null; }
+      history.replaceState(null, '', location.pathname);
+      location.reload();
+    };
+    $('btn-qr').onclick = showQr;
+    $('btn-qr-close').onclick = () => $('m-qr').classList.add('hidden');
+    $('btn-add-v').onclick = () => { $('v-name').value = ''; $('m-virt').classList.remove('hidden'); };
     $('btn-v-cancel').onclick = () => $('m-virt').classList.add('hidden');
-    $('btn-v-ok').onclick = () => { const n = $('v-name').value.trim(); if (n) { state.participants.push({id:'p_'+rnd(6), name:n, color:COLORS[state.participants.length%COLORS.length]}); saveHost(); render(); $('m-virt').classList.add('hidden'); } };
-    $('btn-g-ok').onclick = () => { const n = $('g-name').value.trim(); if (!n) return; myId='p_'+rnd(6); localStorage.setItem('db_s_me_'+roomId, myId); $('m-join').classList.add('hidden'); sendAct({type:'JOIN', p:{id:myId, name:n}}); };
+    $('btn-v-ok').onclick = () => {
+      const n = $('v-name').value.trim();
+      if (n && serverState) {
+        serverState.participants.push({ id: 'p_' + rnd(6), name: n, color: COLORS[serverState.participants.length % COLORS.length] });
+        saveHost(); render(); $('m-virt').classList.add('hidden');
+      }
+    };
+    $('btn-g-ok').onclick = () => {
+      const n = $('g-name').value.trim();
+      if (!n) return toast('请输入昵称');
+      myId = 'p_' + rnd(6);
+      localStorage.setItem('db_s_me_' + roomId, myId);
+      $('m-join').classList.add('hidden');
+      enqueueGuestAct({ type: 'JOIN', p: { id: myId, name: n } });
+      toast('已加入酒局');
+    };
     $('me-plus').onclick = () => myId && actDrink(myId, 1);
     $('me-minus').onclick = () => myId && actDrink(myId, -1);
 
     const q = new URLSearchParams(location.search).get('room');
-    if (q && /^\d{6}$/.test(q)) start(q, false);
+    if (q && /^\d{6}$/.test(q)) {
+      start(q, false);
+    } else {
+      const last = localStorage.getItem('db_s_last');
+      if (last && /^\d{6}$/.test(last)) {
+        $('resume-box').classList.remove('hidden');
+        $('resume-txt').textContent = '上次参与的房间号：' + last;
+        $('btn-resume').onclick = () => { history.replaceState(null, '', '?room=' + last); start(last, false); };
+      }
+    }
   })();
   </script>
 </body>
