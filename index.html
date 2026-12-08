@@ -3,7 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>微醺计分板 · DrinkBoard (单文件便携版)</title>
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+  <meta http-equiv="Pragma" content="no-cache" />
+  <meta http-equiv="Expires" content="0" />
+  <title>微醺计分板 · DrinkBoard v2.2</title>
   <script src="https://cdn.jsdelivr.net/npm/mqtt@4.3.7/dist/mqtt.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
@@ -54,7 +57,10 @@
 
   <!-- 1. 首页 -->
   <div id="home" class="wrap" style="max-width:520px;">
-    <h1 style="margin:8px 0 4px; font-size:26px;">微醺计分板</h1>
+    <div style="display:flex; align-items:baseline; justify-content:space-between; gap:8px;">
+      <h1 style="margin:8px 0 4px; font-size:26px;">微醺计分板</h1>
+      <span style="font-size:11px; color:var(--amber); background:rgba(245,158,11,0.14); border:1px solid rgba(245,158,11,0.3); padding:2px 8px; border-radius:99px;">v2.2 酒类分类版</span>
+    </div>
     <p style="margin:0 0 18px; color:var(--muted); font-size:13px;">单文件免服务器便携版 · 房主定酒单 · 分类合计与实时联动</p>
     <div id="resume-box" class="panel hidden" style="border-color:rgba(245,158,11,0.4);">
       <div id="resume-txt" style="font-size:13px; color:#fbbf24; margin-bottom:10px;"></div>
@@ -112,7 +118,10 @@
 
     <!-- 折线图 -->
     <div class="panel">
-      <div id="report" style="font-size:13px; color:#e5e7eb; margin-bottom:10px; line-height:1.5;"></div>
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+        <div id="report" style="font-size:13px; color:#e5e7eb; line-height:1.5;"></div>
+      </div>
+      <div id="chart-tabs" class="drink-tabs" style="padding-bottom:8px;"></div>
       <div style="height:230px;"><canvas id="chart"></canvas></div>
     </div>
 
@@ -125,6 +134,7 @@
         </div>
         <button id="btn-back" type="button" style="background:none; border:none; color:var(--muted); font-size:12px; padding:6px 4px; cursor:pointer;">切换房间</button>
       </div>
+      <div id="board-tabs" class="drink-tabs" style="padding-bottom:6px; border-bottom:1px solid rgba(255,255,255,0.06); margin-bottom:4px;"></div>
       <div id="list"></div>
     </div>
   </div>
@@ -190,6 +200,7 @@
     let connStatus = 'connecting';
     let pendingActions = [];
     let selectedDtId = null;
+    let chartFilterId = 'all';
     let homeDraftTypes = DEFAULT_TYPES.map(x => ({ ...x }));
     let modalDraftTypes = [];
     let chartRaf = null;
@@ -357,8 +368,12 @@
       $('room').classList.remove('hidden');
       if (isHost) {
         serverState = JSON.parse(localStorage.getItem('db_s_data_' + code));
-        ensureDrinkTypes(serverState);
-        if (!Array.isArray(serverState.ackedMids)) serverState.ackedMids = [];
+        if (serverState) {
+          const hadTypes = Array.isArray(serverState.drinkTypes) && serverState.drinkTypes.length > 0;
+          ensureDrinkTypes(serverState);
+          if (!Array.isArray(serverState.ackedMids)) serverState.ackedMids = [];
+          if (!hadTypes) localStorage.setItem('db_s_data_' + code, JSON.stringify(serverState));
+        }
         $('btn-add-v').classList.remove('hidden');
         $('btn-menu').classList.remove('hidden');
         render();
@@ -540,11 +555,14 @@
       if (chartRaf) cancelAnimationFrame(chartRaf);
       chartRaf = requestAnimationFrame(() => {
         chartRaf = null;
-        const startTs = st.logs.length ? Math.min(st.createdAt, st.logs[0].ts) : st.createdAt;
+        const filteredLogs = chartFilterId === 'all'
+          ? st.logs
+          : st.logs.filter(l => resolveDt(st, l).id === chartFilterId);
+        const startTs = filteredLogs.length ? Math.min(st.createdAt, filteredLogs[0].ts) : st.createdAt;
         const endTs = Math.max(Date.now(), startTs + 60000);
         const datasets = st.participants.map(p => {
           let s = 0; const pts = [{ x: startTs, y: 0 }];
-          st.logs.filter(l => l.pid === p.id).forEach(l => {
+          filteredLogs.filter(l => l.pid === p.id).forEach(l => {
             pts.push({ x: l.ts, y: s });
             s = Math.max(0, s + l.d);
             pts.push({ x: l.ts, y: s });
@@ -613,7 +631,37 @@
       if (info.latestOv) repParts.push('最新反超：' + info.latestOv);
       $('report').textContent = repParts.length ? repParts.join(' · ') : '选好酒类，点击底部大按钮记下第一' + activeDt.unit;
 
-      $('host-cat-tip').textContent = isHost ? '点 +1 将计入：' + activeDt.name + ' (' + activeDt.unit + ')' : '仅可操作本人，全桌实时可见';
+      $('host-cat-tip').textContent = isHost ? '当前选中酒类：' + activeDt.name + ' (' + activeDt.unit + ')，点击任意成员 +1 即计入该酒类' : '当前选中：' + activeDt.name + ' (' + activeDt.unit + ') · 仅可操作本人';
+
+      // Chart filter tabs
+      const chartTabs = $('chart-tabs');
+      chartTabs.innerHTML = '';
+      const allBtn = document.createElement('button');
+      allBtn.type = 'button';
+      allBtn.className = 'dtab' + (chartFilterId === 'all' ? ' active' : '');
+      allBtn.textContent = '全部曲线';
+      allBtn.onclick = () => { chartFilterId = 'all'; render(); };
+      chartTabs.appendChild(allBtn);
+      ensureDrinkTypes(st).forEach(dt => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'dtab' + (chartFilterId === dt.id ? ' active' : '');
+        b.textContent = dt.name;
+        b.onclick = () => { chartFilterId = dt.id; render(); };
+        chartTabs.appendChild(b);
+      });
+
+      // Leaderboard quick drink selector
+      const boardTabs = $('board-tabs');
+      boardTabs.innerHTML = '';
+      ensureDrinkTypes(st).forEach(dt => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'dtab' + (dt.id === activeDt.id ? ' active' : '');
+        b.textContent = dt.name + ' (' + dt.unit + ')';
+        b.onclick = () => { selectedDtId = dt.id; render(); };
+        boardTabs.appendChild(b);
+      });
 
       // Bottom dock + drink tabs
       const me = st.participants.find(p => p.id === myId);
